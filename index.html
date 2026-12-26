@@ -23,6 +23,7 @@ input,select,textarea{font:inherit;font-size:16px;background:var(--card);color:v
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .step{display:flex;align-items:center;gap:6px}.step button{width:36px;padding:6px 0}.step input{width:64px;text-align:center}
 .bar{height:8px;background:var(--soft);border-radius:8px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--main)}
+nav[hidden]{display:none}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;border:0;border-radius:0;padding:14px;color:var(--sub);background:none}
 nav button.on{color:var(--main);font-weight:700}
@@ -107,7 +108,7 @@ const round = n=>Math.round(n*10)/10;
 const today = ()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 const loadLocal = ()=>{try{return {...fresh(),...JSON.parse(localStorage.getItem(KEY))}}catch{return fresh()}};
 
-let state = loadLocal(), tab = "pantry", user = null, ref = null, fb = null, ready = false;
+let state = loadLocal(), tab = "pantry", user = null, ref = null, fb = null, ready = false, denied = false;
 
 const defaults = ()=>[...BASE, ...state.custom.map(c=>[c.id,c.name,c.unit,c.p,1])];
 // 사용자가 고친 단백질 함량이 있으면 그 값을 쓴다
@@ -245,7 +246,12 @@ function history(){
   }).join("");
 }
 function render(){
-  $("#view").innerHTML = views[tab]();
+  // 규칙에서 허용한 계정의 데이터를 불러오기 전에는 화면을 잠근다
+  const locked = !(user&&ready);
+  $("nav").hidden = locked;
+  $("#view").innerHTML = locked
+    ? `<div class="card" style="margin-top:20px;text-align:center"><b>개인용 앱입니다</b><p class="sub">${denied?"이 계정은 사용할 수 없습니다. 로그아웃 후 본인 계정으로 로그인하세요.":user?"확인하는 중입니다…":"본인 계정으로 로그인해야 사용할 수 있습니다."}</p></div>`
+    : views[tab]();
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
   $("#auth").textContent = user ? "로그아웃" : "Google 로그인";
 }
@@ -318,11 +324,6 @@ document.addEventListener("submit",e=>{
 });
 
 async function initFirebase(){
-  if(!firebaseConfig.apiKey){
-    status("체험 모드: 이 기기에만 저장됩니다.");
-    $("#auth").onclick=()=>alert("Google 로그인을 쓰려면 설치 안내를 따라 Firebase 설정값을 넣어 주세요.");
-    return;
-  }
   const base="https://www.gstatic.com/firebasejs/10.12.0/";
   const [app,au,fs]=await Promise.all(["app","auth","firestore"].map(n=>import(`${base}firebase-${n}.js`)));
   const a=app.initializeApp(firebaseConfig), auth=au.getAuth(a);
@@ -333,8 +334,8 @@ async function initFirebase(){
       .catch(e=>status("로그인 실패: "+e.code+" (카카오톡 등 앱 안 브라우저라면 Chrome/Safari로 열어 주세요)"));
   };
   au.onAuthStateChanged(auth,u=>{
-    stop?.(); stop=null; user=u; ready=false;
-    if(!u){state=loadLocal();status("로그인하면 다른 기기에서도 이어서 쓸 수 있습니다.");render();return}
+    stop?.(); stop=null; user=u; ready=false; denied=false;
+    if(!u){state=fresh();status("");render();return}
     state=fresh(); ref=fs.doc(db,"users",u.uid); status("데이터를 불러오는 중…"); render();
     stop=fs.onSnapshot(ref,{includeMetadataChanges:true},snap=>{
       if(snap.exists()){
@@ -345,7 +346,7 @@ async function initFirebase(){
         state=loadLocal();ready=true;fs.setDoc(ref,state).catch(e=>status("저장 실패: "+e.code));
       } else return;
       status(`${u.displayName||u.email} 님 · 동기화 켜짐`); render();
-    },e=>status("불러오기 실패: "+e.code));
+    },e=>{ready=false;denied=e.code==="permission-denied";status("불러오기 실패: "+e.code);render()});
   });
 }
 // 로그인 중 데이터를 불러오기 전에는 입력을 막는다
