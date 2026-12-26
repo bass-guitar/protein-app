@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f6f54">
+<title>단백질 식탁</title>
+<style>
+:root{--bg:#f5f7f4;--card:#fff;--ink:#1c2420;--sub:#66736c;--line:#dfe5e0;--main:#1f6f54;--soft:#e3f0ea}
+@media (prefers-color-scheme:dark){:root{--bg:#121714;--card:#1b221e;--ink:#eef3f0;--sub:#9aa8a1;--line:#2d3732;--main:#4cb391;--soft:#22342d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+.wrap{max-width:560px;margin:0 auto;padding:16px 16px 90px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:21px;margin:0}h2{font-size:16px;margin:20px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 12px;cursor:pointer}
+button.pri{background:var(--main);border-color:var(--main);color:#fff;font-weight:600}
+@media (prefers-color-scheme:dark){button.pri{color:#08150f}}
+input,select,textarea{font:inherit;font-size:16px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px;width:100%;min-width:0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sub{color:var(--sub);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.step{display:flex;align-items:center;gap:6px}.step button{width:36px;padding:6px 0}.step input{width:64px;text-align:center}
+.bar{height:8px;background:var(--soft);border-radius:8px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--main)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;padding:14px;color:var(--sub);background:none}
+nav button.on{color:var(--main);font-weight:700}
+.tag{background:var(--soft);border-radius:6px;padding:1px 7px;font-size:12px}
+.pro{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.pro input{width:64px;padding:3px 6px}
+textarea{margin-top:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>단백질 식탁</h1><button id="auth">Google 로그인</button></header>
+<div id="status" class="sub"></div>
+<main id="view"></main>
+</div>
+<nav>
+<button data-tab="pantry">내 냉장고</button>
+<button data-tab="plan">식단 추천</button>
+<button data-tab="recipes">내 레시피</button>
+<button data-tab="log">기록·설정</button>
+</nav>
+
+<script type="module">
+/* ▼▼▼ Firebase 콘솔에서 복사한 값을 여기에 붙여넣으세요 ▼▼▼ */
+const firebaseConfig = {
+  apiKey: "AIzaSyB0qajXgWRSSkiArrJrRuKYJA-1MAJbJAU",
+  authDomain: "aaaa-d9c9f.firebaseapp.com",
+  projectId: "aaaa-d9c9f",
+  appId: "1:398395022351:web:c0113bec80b0ec0310977a"
+};
+/* ▲▲▲ */
+
+// [id, 이름, 단위, 1단위 단백질(g), 수량 조절 간격]
+const BASE = [
+ ["egg","달걀","개",6,1],["hwangtae","황태채","20g",15,1],
+ ["chbreast","닭가슴살","100g",23,1],["chthigh","닭다리살","100g",19,1],
+ ["pork","돼지고기(살코기)","100g",21,1],["beef","소고기(살코기)","100g",21,1],
+ ["mackerel","고등어","토막",20,1],["salmon","연어","100g",20,1],["whitefish","흰살생선(동태·대구)","100g",17,1],
+ ["tuna","참치캔","캔",18,1],["shrimp","새우","100g",19,1],["squid","오징어","100g",17,1],
+ ["tofu","두부","반 모",12,1],["natto","낫토","팩",8,1],["soymilk","두유","팩",6,1],
+ ["milk","우유","200ml",6,1],["yogurt","그릭요거트","100g",9,1],["cheese","치즈","장",3,1],
+ ["bar","프로틴바","개",15,1]
+];
+// m: b=아침 l=점심 d=저녁 s=간식, need: {식품id: 수량}
+const R = (name,m,need,how)=>({name,m,need,how});
+const RECIPES = [
+ R("달걀 스크램블과 우유","b",{egg:2,milk:1},"달걀을 약불에서 저어 익히고 우유를 곁들입니다."),
+ R("황태 달걀국","bd",{hwangtae:1,egg:1},"황태채를 참기름에 볶다가 물을 붓고 끓인 뒤 달걀을 풉니다."),
+ R("황태 두부국","bd",{hwangtae:1,tofu:1},"볶은 황태채에 물을 붓고 두부를 넣어 끓입니다."),
+ R("두부 달걀부침","bl",{tofu:1,egg:1},"두부에 달걀물을 입혀 노릇하게 부칩니다."),
+ R("낫토 달걀밥","b",{natto:1,egg:1},"밥 위에 낫토와 반숙 달걀을 올립니다."),
+ R("그릭요거트 볼","bs",{yogurt:1,milk:1},"요거트에 과일·견과를 올리고 우유를 곁들입니다."),
+ R("치즈 오믈렛","b",{egg:2,cheese:1},"달걀이 반쯤 익으면 치즈를 넣고 접습니다."),
+ R("닭가슴살 샐러드","ld",{chbreast:1,egg:1},"삶은 닭가슴살과 달걀을 채소에 올립니다."),
+ R("닭가슴살 채소볶음","ld",{chbreast:1.5},"닭가슴살을 한입 크기로 썰어 채소와 볶습니다."),
+ R("닭다리살 간장구이","ld",{chthigh:1.5},"껍질 쪽부터 굽고 간장·마늘 양념을 두릅니다."),
+ R("제육 두부","ld",{pork:1,tofu:1},"돼지고기를 고추장 양념에 볶아 데친 두부와 냅니다."),
+ R("돼지고기 수육","d",{pork:1.5},"된장 푼 물에 40분가량 삶아 속까지 익힙니다."),
+ R("소고기 덮밥","ld",{beef:1,egg:1},"간장에 볶은 소고기와 달걀프라이를 밥에 올립니다."),
+ R("소고기 뭇국","d",{beef:1},"소고기와 무를 볶다가 물을 붓고 끓입니다."),
+ R("고등어구이","ld",{mackerel:1},"물기를 닦고 중불에서 앞뒤로 속까지 굽습니다."),
+ R("연어 스테이크","d",{salmon:1.5},"겉을 바삭하게 굽고 레몬을 뿌립니다."),
+ R("생선 두부 맑은탕","d",{whitefish:1,tofu:1},"무 육수에 생선과 두부를 넣어 끓입니다."),
+ R("참치 두부 비빔밥","l",{tuna:1,tofu:1},"으깬 두부를 볶아 참치, 채소와 비빕니다."),
+ R("참치 달걀 주먹밥","bl",{tuna:1,egg:1},"삶은 달걀을 으깨 참치와 밥에 섞습니다."),
+ R("새우 달걀볶음밥","l",{shrimp:1,egg:1},"새우와 달걀을 볶다가 밥을 넣습니다."),
+ R("오징어 볶음","ld",{squid:1.5},"채소와 함께 센 불에서 짧게 볶습니다."),
+ R("삶은 달걀","s",{egg:2},"끓는 물에 10~12분 삶습니다."),
+ R("프로틴바","s",{bar:1},"그대로 먹습니다."),
+ R("두유 한 팩","s",{soymilk:1},"그대로 마십니다."),
+ R("그릭요거트","s",{yogurt:1},"그대로 먹습니다."),
+ R("치즈 간식","s",{cheese:2},"그대로 먹습니다."),
+ R("우유 한 잔","s",{milk:1},"그대로 마십니다."),
+ R("낫토","s",{natto:1},"잘 저어 먹습니다.")
+];
+const MEALS = [["b","아침"],["l","점심"],["d","저녁"],["s","간식"]];
+const KEY = "protein-table-v1";
+const fresh = ()=>({qty:{},custom:[],protein:{},recipes:[],target:80,log:[],plan:null});
+const $ = s=>document.querySelector(s);
+const esc = s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const round = n=>Math.round(n*10)/10;
+const today = ()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
+const loadLocal = ()=>{try{return {...fresh(),...JSON.parse(localStorage.getItem(KEY))}}catch{return fresh()}};
+
+let state = loadLocal(), tab = "pantry", user = null, ref = null, fb = null, ready = false;
+
+const defaults = ()=>[...BASE, ...state.custom.map(c=>[c.id,c.name,c.unit,c.p,1])];
+// 사용자가 고친 단백질 함량이 있으면 그 값을 쓴다
+const foods = ()=>defaults().map(([id,n,u,p,s])=>[id,n,u,state.protein[id]??p,s]);
+const food = id=>foods().find(f=>f[0]===id);
+const has = (need,stock)=>Object.entries(need).every(([id,n])=>(stock[id]||0)>=n);
+const protein = need=>Object.entries(need).reduce((s,[id,n])=>s+(food(id)?.[3]||0)*n,0);
+
+function allRecipes(){
+  return [...state.recipes, ...RECIPES, ...state.custom.map(c=>R(c.name+" 요리",c.meal,{[c.id]:1},"원하는 방식으로 조리해 곁들입니다."))];
+}
+
+function save(){
+  if(user){
+    if(ready) fb.setDoc(ref,state).catch(e=>status("저장 실패: "+e.code));
+  } else {
+    try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}
+  }
+  render();
+}
+
+// 여러 조합을 만들어 보고 목표 단백질에 가장 가까운 하루 식단을 고른다
+function makePlan(){
+  const eatenToday = state.log.filter(l=>l.date===today());
+  const done = new Set(eatenToday.map(l=>l.meal));
+  const goal = Math.max(0, state.target - eatenToday.reduce((s,l)=>s+l.p,0));
+  let best=null, bestScore=Infinity;
+  for(let t=0;t<400;t++){
+    const stock={...state.qty}, items=[], used=new Set(); let sum=0;
+    for(const [m] of [["d"],["l"],["b"],["s"],["s"]]){
+      if(m!=="s" && done.has(m)) continue;
+      if(m==="s" && sum>=goal) continue;
+      const c = allRecipes().filter(r=>r.m.includes(m)&&!used.has(r.name)&&has(r.need,stock));
+      if(!c.length) continue;
+      const r = c[Math.floor(Math.random()*c.length)];
+      for(const [id,n] of Object.entries(r.need)) stock[id]-=n;
+      used.add(r.name); sum+=protein(r.need);
+      items.push({meal:m,name:r.name,how:r.how,need:r.need,p:round(protein(r.need))});
+    }
+    const missing = ["b","l","d"].filter(m=>!done.has(m)&&!items.some(i=>i.meal===m)).length;
+    const score = missing*1000 + Math.abs(goal-sum) + Math.random()*4;
+    if(score<bestScore){bestScore=score;best=items}
+  }
+  best.sort((a,b)=>"blds".indexOf(a.meal)-"blds".indexOf(b.meal));
+  state.plan={date:today(),items:best};
+  save();
+}
+
+// 날짜순으로 보관
+function addLog(entry){
+  state.log.push(entry);
+  state.log.sort((a,b)=>a.date.localeCompare(b.date));
+  state.log=state.log.slice(-1000);
+}
+const needText = need=>Object.entries(need).map(([id,n])=>`${esc(food(id)?.[1]||"")} ${n}×${esc(food(id)?.[2]||"")}`).join(", ");
+
+const views = {
+  recipes(){
+    const options = `<option value="">재료 선택</option>`+foods().map(f=>`<option value="${f[0]}">${esc(f[1])} (${esc(f[2])})</option>`).join("");
+    const rows = [0,1,2,3,4].map(k=>`<div class="grid" style="grid-template-columns:2fr 1fr;margin-top:8px">
+      <select name="food${k}" aria-label="재료 ${k+1}">${options}</select>
+      <input name="n${k}" type="number" min="0.1" max="99" step="0.1" inputmode="decimal" placeholder="수량"></div>`).join("");
+    const list = state.recipes.map((r,k)=>`<div class="card">
+      <div class="row"><span class="tag">${MEALS.find(m=>m[0]===r.m)[1]}</span><b>${round(protein(r.need))}g</b></div>
+      <h2 style="margin:6px 0 2px">${esc(r.name)}</h2><div class="sub">${needText(r.need)}</div>
+      ${r.how?`<p style="margin:6px 0;white-space:pre-wrap">${esc(r.how)}</p>`:""}
+      <div class="row" style="margin-top:8px"><button data-cook="${k}" ${has(r.need,state.qty)?"":"disabled"}>${has(r.need,state.qty)?"먹었어요 (재고 차감)":"재료 부족"}</button>
+      <button data-del="${k}">삭제</button></div></div>`).join("");
+    return `<h2>내 레시피</h2>${list||`<p class="sub">아직 저장한 레시피가 없습니다.</p>`}
+      <h2>새 레시피</h2><form id="recipe" class="card">
+      <div class="grid"><input name="name" placeholder="레시피 이름" required maxlength="30">
+      <select name="meal" aria-label="식사">${MEALS.map(([v,t])=>`<option value="${v}">${t}</option>`).join("")}</select></div>
+      ${rows}<div class="sub" style="margin-top:6px">수량은 단위 기준입니다. 닭가슴살 1.5 = 150g</div>
+      <textarea name="how" rows="3" maxlength="500" placeholder="만드는 법 (선택)"></textarea>
+      <button class="pri" style="margin-top:8px;width:100%">레시피 저장</button></form>`;
+  },
+  pantry(){
+    const have = foods().filter(f=>state.qty[f[0]]>0);
+    const total = have.reduce((s,f)=>s+f[3]*state.qty[f[0]],0);
+    const line = ([id,name,unit,p])=>`<div class="card row">
+      <div><b>${esc(name)}</b><label class="sub pro">${esc(unit)}당 <input type="number" min="0" max="100" step="0.1" inputmode="decimal" data-pro="${id}" value="${p}" aria-label="${esc(name)} 단백질"> g${state.protein[id]!==undefined?' <span class="tag">내 기준</span>':""}</label></div>
+      <div class="step"><button data-inc="${id}" data-d="-1" aria-label="빼기">−</button>
+      <input type="number" min="0" step="0.5" inputmode="decimal" data-qty="${id}" value="${state.qty[id]||0}">
+      <button data-inc="${id}" data-d="1" aria-label="더하기">+</button></div></div>`;
+    return `<div class="card"><b>보유 단백질 약 ${Math.round(total)}g</b>
+      <div class="sub">수량은 단위 기준입니다. 예: 닭가슴살 3 = 300g<br>단백질 숫자를 눌러 제품 표시에 맞게 고칠 수 있습니다. 칸을 비우면 기본값으로 돌아갑니다.</div></div>
+      <button class="pri" data-act="plan" style="width:100%">이 재료로 식단 추천받기</button>
+      ${have.length?`<h2>집에 있어요</h2>${have.map(line).join("")}`:""}
+      <h2>식품 추가</h2>${foods().filter(f=>!(state.qty[f[0]]>0)).map(line).join("")}
+      <h2>목록에 없는 식품</h2><form id="custom" class="card">
+      <div class="grid"><input name="name" placeholder="이름 (예: 오리고기)" required maxlength="20">
+      <input name="unit" placeholder="단위 (예: 100g)" required maxlength="10">
+      <input name="p" type="number" min="0" max="100" step="0.1" placeholder="단위당 단백질 g" required>
+      <select name="meal"><option value="ld">점심·저녁</option><option value="b">아침</option><option value="s">간식</option></select></div>
+      <button class="pri" style="margin-top:8px;width:100%">추가</button></form>`;
+  },
+  plan(){
+    const eaten = state.log.filter(l=>l.date===today()).reduce((s,l)=>s+l.p,0);
+    const items = state.plan?.date===today() ? state.plan.items.filter(i=>Object.keys(i.need).every(food)) : [];
+    const planned = items.reduce((s,i)=>s+i.p,0), sum=eaten+planned;
+    return `<div class="card"><div class="row"><b>오늘 ${round(sum)}g / 목표 ${state.target}g</b>
+      <span class="sub">먹음 ${round(eaten)}g</span></div>
+      <div class="bar"><i style="width:${Math.min(100,sum/state.target*100)}%"></i></div></div>
+      <button class="pri" data-act="plan" style="width:100%">${items.length?"다른 식단 추천":"오늘 식단 추천받기"}</button>
+      ${items.map(i=>{const k=state.plan.items.indexOf(i);return `<div class="card" style="margin-top:10px">
+        <div class="row"><span class="tag">${MEALS.find(m=>m[0]===i.meal)[1]}</span><b>${i.p}g</b></div>
+        <h2 style="margin:6px 0 2px">${esc(i.name)}</h2>
+        <div class="sub">${Object.entries(i.need).map(([id,n])=>`${esc(food(id)?.[1]||"")} ${n}×${esc(food(id)?.[2]||"")}`).join(", ")}</div>
+        <p style="margin:6px 0">${esc(i.how)}</p>
+        <button data-eat="${k}" ${has(i.need,state.qty)?"":"disabled"}>${has(i.need,state.qty)?"먹었어요 (재고 차감)":"재료 부족"}</button></div>`}).join("")}
+      ${state.plan&&!items.length?`<p class="sub">추천할 메뉴가 없습니다. 냉장고에 식품을 더 넣어 주세요.</p>`:""}
+      ${items.length&&sum<state.target-10?`<p class="sub">지금 재료로는 목표보다 약 ${Math.round(state.target-sum)}g 적습니다.</p>`:""}`;
+  },
+  log(){
+    return `<h2>하루 단백질 목표 (g)</h2><div class="card">
+      <input type="number" id="target" min="20" max="250" value="${state.target}">
+      <div class="sub">일반 성인 권장량은 체중 1kg당 약 0.8~1g, 근력 운동을 하면 1.2~1.6g 정도입니다. 신장 질환 등이 있으면 의사와 상의해 정하세요.</div></div>
+      <h2>직접 입력</h2><form id="manual" class="card">
+      <div class="grid"><input name="date" type="date" value="${today()}" max="${today()}" required aria-label="날짜">
+      <input name="p" type="number" min="0.1" max="500" step="0.1" inputmode="decimal" placeholder="단백질 g" required></div>
+      <input name="memo" maxlength="30" placeholder="메모 (선택, 예: 외식)" style="margin-top:8px">
+      <button class="pri" style="margin-top:8px;width:100%">기록 추가</button></form>
+      <h2>먹은 기록</h2>${history()}`;
+  }
+};
+
+function history(){
+  if(!state.log.length) return `<p class="sub">아직 기록이 없습니다.</p>`;
+  const days = [...new Set(state.log.map(l=>l.date))].reverse().slice(0,30);
+  return days.map(date=>{
+    const list = state.log.map((l,k)=>[l,k]).filter(([l])=>l.date===date);
+    return `<div class="card"><div class="row"><b>${date}</b><b>${round(list.reduce((s,[l])=>s+l.p,0))}g</b></div>
+      ${list.map(([l,k])=>`<div class="row" style="margin-top:8px"><div>${esc(l.name)}<div class="sub">${l.p}g</div></div>
+      <button data-undo="${k}">취소</button></div>`).join("")}</div>`;
+  }).join("");
+}
+function render(){
+  $("#view").innerHTML = views[tab]();
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
+  $("#auth").textContent = user ? "로그아웃" : "Google 로그인";
+}
+const status = t=>$("#status").textContent=t;
+const clampQty = v=>Math.max(0,Math.min(999,round(Number(v)||0)));
+
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button"); if(!b) return;
+  if(b.dataset.tab){tab=b.dataset.tab;render()}
+  else if(b.dataset.inc){state.qty[b.dataset.inc]=clampQty((state.qty[b.dataset.inc]||0)+Number(b.dataset.d));save()}
+  else if(b.dataset.act==="plan"){tab="plan";makePlan();scrollTo(0,0)}
+  else if(b.dataset.eat!==undefined){
+    const i=state.plan.items[b.dataset.eat];
+    if(!has(i.need,state.qty)) return;
+    for(const [id,n] of Object.entries(i.need)) state.qty[id]=round(state.qty[id]-n);
+    addLog({date:today(),meal:i.meal,name:i.name,p:i.p,need:i.need});
+    state.plan.items.splice(b.dataset.eat,1); save();
+  }
+  else if(b.dataset.cook!==undefined){
+    const r=state.recipes[b.dataset.cook];
+    if(!has(r.need,state.qty)) return;
+    for(const [id,n] of Object.entries(r.need)) state.qty[id]=round(state.qty[id]-n);
+    addLog({date:today(),meal:r.m,name:r.name,p:round(protein(r.need)),need:r.need});
+    save(); status(`${r.name} 기록했습니다.`);
+  }
+  else if(b.dataset.del!==undefined){
+    if(confirm("이 레시피를 삭제할까요?")){state.recipes.splice(Number(b.dataset.del),1);save()}
+  }
+  else if(b.dataset.undo!==undefined){
+    const [l]=state.log.splice(Number(b.dataset.undo),1);
+    for(const [id,n] of Object.entries(l.need)) state.qty[id]=round((state.qty[id]||0)+n);
+    save();
+  }
+});
+document.addEventListener("change",e=>{
+  if(e.target.dataset.qty){state.qty[e.target.dataset.qty]=clampQty(e.target.value);save()}
+  else if(e.target.dataset.pro){
+    const id=e.target.dataset.pro, v=e.target.value.trim();
+    const base=defaults().find(f=>f[0]===id)[3];
+    const n=Math.max(0,Math.min(100,round(Number(v))));
+    if(v===""||n===base) delete state.protein[id]; else state.protein[id]=n;
+    state.plan?.items.forEach(i=>i.p=round(protein(i.need))); // 추천 식단에도 반영
+    save();
+  }
+  else if(e.target.id==="target"){state.target=Math.max(20,Math.min(250,Number(e.target.value)||80));save()}
+});
+document.addEventListener("submit",e=>{
+  e.preventDefault();
+  const d=Object.fromEntries(new FormData(e.target));
+  if(user&&!ready) return;
+  if(e.target.id==="manual"){
+    addLog({date:d.date,meal:null,name:d.memo.trim()||"직접 입력",p:round(Number(d.p)),need:{}});
+    save(); status(`${d.date}에 ${d.p}g 기록했습니다.`); return;
+  }
+  if(e.target.id==="recipe"){
+    const need={};
+    for(let k=0;k<5;k++){
+      const id=d["food"+k], n=Number(d["n"+k]);
+      if(!id&&!n) continue;
+      if(!id||!(n>0)){alert("재료와 수량을 함께 입력해 주세요.");return}
+      need[id]=round((need[id]||0)+n);
+    }
+    if(!Object.keys(need).length){alert("재료를 하나 이상 선택해 주세요.");return}
+    state.recipes.push({name:d.name.trim(),m:d.meal,need,how:d.how.trim()});
+    save(); return;
+  }
+  const id="c"+Date.now();
+  state.custom.push({id,name:d.name.trim(),unit:d.unit.trim(),p:Number(d.p),meal:d.meal});
+  state.qty[id]=1; save();
+});
+
+async function initFirebase(){
+  if(!firebaseConfig.apiKey){
+    status("체험 모드: 이 기기에만 저장됩니다.");
+    $("#auth").onclick=()=>alert("Google 로그인을 쓰려면 설치 안내를 따라 Firebase 설정값을 넣어 주세요.");
+    return;
+  }
+  const base="https://www.gstatic.com/firebasejs/10.12.0/";
+  const [app,au,fs]=await Promise.all(["app","auth","firestore"].map(n=>import(`${base}firebase-${n}.js`)));
+  const a=app.initializeApp(firebaseConfig), auth=au.getAuth(a);
+  const db=fs.initializeFirestore(a,{localCache:fs.persistentLocalCache()});
+  fb=fs; let stop=null;
+  $("#auth").onclick=()=>{
+    (user?au.signOut(auth):au.signInWithPopup(auth,new au.GoogleAuthProvider()))
+      .catch(e=>status("로그인 실패: "+e.code+" (카카오톡 등 앱 안 브라우저라면 Chrome/Safari로 열어 주세요)"));
+  };
+  au.onAuthStateChanged(auth,u=>{
+    stop?.(); stop=null; user=u; ready=false;
+    if(!u){state=loadLocal();status("로그인하면 다른 기기에서도 이어서 쓸 수 있습니다.");render();return}
+    state=fresh(); ref=fs.doc(db,"users",u.uid); status("데이터를 불러오는 중…"); render();
+    stop=fs.onSnapshot(ref,{includeMetadataChanges:true},snap=>{
+      if(snap.exists()){
+        const next={...fresh(),...snap.data()};
+        if(ready&&JSON.stringify(next)===JSON.stringify(state)) return;
+        state=next;ready=true}
+      else if(!snap.metadata.fromCache){ // 첫 로그인: 체험 모드 데이터를 계정으로 옮김
+        state=loadLocal();ready=true;fs.setDoc(ref,state).catch(e=>status("저장 실패: "+e.code));
+      } else return;
+      status(`${u.displayName||u.email} 님 · 동기화 켜짐`); render();
+    },e=>status("불러오기 실패: "+e.code));
+  });
+}
+// 로그인 중 데이터를 불러오기 전에는 입력을 막는다
+document.addEventListener("click",e=>{
+  if(user&&!ready&&e.target.closest("#view button")){e.stopImmediatePropagation();e.preventDefault()}
+},true);
+
+render();
+initFirebase().catch(()=>status("Firebase 연결에 실패했습니다. 인터넷과 설정값을 확인하세요."));
+</script>
+</body>
+</html>
